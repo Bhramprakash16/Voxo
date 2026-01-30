@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Voxo Pro | Connect Instantly</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/simple-peer/9.11.1/simplepeer.min.js"></script>
+    <style>
+        :root {
+            --voxo-purple: #6e57e0;
+            --voxo-dark: #1e1f22;
+            --voxo-sidebar: #2b2d31;
+            --text-main: #dbdee1;
+            --voxo-green: #23a559;
+            --voxo-red: #da373c;
+        }
+        body { margin: 0; display: flex; height: 100vh; font-family: 'Segoe UI', sans-serif; background: var(--voxo-dark); color: var(--text-main); overflow: hidden; }
+        
+        #login-overlay { position: fixed; inset: 0; background: var(--voxo-dark); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+        .login-card { background: #313338; padding: 40px; border-radius: 8px; text-align: center; box-shadow: 0 8px 16px rgba(0,0,0,0.3); }
+        
+        .sidebar { width: 240px; background: var(--voxo-sidebar); display: flex; flex-direction: column; padding: 15px; }
+        .main-chat { flex-grow: 1; display: flex; flex-direction: column; position: relative; }
+        .user-sidebar { width: 200px; background: var(--voxo-sidebar); padding: 15px; border-left: 1px solid #2e2f34; }
+
+        /* NESTED VOICE USERS STYLE */
+        .voice-user-list { margin-left: 20px; font-size: 13px; color: #b5bac1; margin-top: 5px; }
+        .voice-user-item { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+        .voice-dot { width: 8px; height: 8px; background: var(--voxo-green); border-radius: 50%; }
+
+        #video-container { 
+            display: none; 
+            flex-wrap: wrap; 
+            gap: 15px; 
+            padding: 20px; 
+            background: #000; 
+            justify-content: center;
+            align-content: flex-start;
+            flex-grow: 1;
+            overflow-y: auto;
+        }
+
+        .video-tile {
+            width: 280px; 
+            height: 200px;
+            background: #2b2d31;
+            border-radius: 12px;
+            overflow: hidden;
+            position: relative;
+            border: 2px solid var(--voxo-purple);
+        }
+
+        .video-tile video { width: 100%; height: 100%; object-fit: cover; }
+        .mirror { transform: scaleX(-1); }
+
+        .video-label {
+            position: absolute;
+            bottom: 8px;
+            left: 8px;
+            background: rgba(0,0,0,0.6);
+            padding: 2px 8px;
+            font-size: 12px;
+            border-radius: 4px;
+        }
+
+        .controls { padding: 15px; background: #2b2d31; display: flex; gap: 10px; justify-content: center; }
+        .btn { padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; color: white; background: #4e5058; font-weight: bold; }
+        .btn-green { background: var(--voxo-green); }
+        .btn-red { background: var(--voxo-red); }
+
+        .brand { font-weight: bold; font-size: 24px; color: var(--voxo-purple); margin-bottom: 20px; }
+        .section-label { font-size: 12px; font-weight: bold; color: #949ba4; margin: 15px 0 5px 5px; text-transform: uppercase; }
+        .channel-btn { background: none; border: none; color: #949ba4; text-align: left; padding: 10px; cursor: pointer; border-radius: 4px; width: 100%; }
+        .channel-btn:hover { background: #35373c; color: white; }
+        
+        #messages-list { flex-grow: 1; padding: 20px; overflow-y: auto; list-style: none; margin: 0; }
+        .msg-box { padding: 20px; background: var(--voxo-dark); }
+        input { width: 90%; padding: 12px; border-radius: 8px; border: none; background: #383a40; color: white; outline: none; }
+        .user-item { display: flex; align-items: center; margin-bottom: 10px; font-size: 14px; }
+        .status-dot { height: 8px; width: 8px; background-color: var(--voxo-green); border-radius: 50%; margin-right: 8px; }
+    </style>
+</head>
+<body>
+
+    <div id="login-overlay">
+        <div class="login-card">
+            <h1 style="color: var(--voxo-purple); margin-bottom: 8px;">VOXO</h1>
+            <input type="text" id="login-username" placeholder="Username" style="margin-bottom: 16px;"><br>
+            <button class="btn btn-green" style="width: 100%;" onclick="attemptLogin()">Log In</button>
+        </div>
+    </div>
+
+    <div class="sidebar">
+        <div class="brand">VOXO</div>
+        <div class="section-label">Text Channels</div>
+        <button class="channel-btn" onclick="showSection('chat')"># general</button>
+        
+        <div class="section-label">Voice Channels</div>
+        <div id="channel-Lounge">
+            <button class="channel-btn" onclick="showSection('voice'); joinVoice('Lounge')">🔊 Lounge</button>
+            <div id="users-Lounge" class="voice-user-list"></div>
+        </div>
+    </div>
+
+    <div class="main-chat">
+        <div class="chat-header" id="current-header"># general</div>
+        
+        <div id="chat-ui" style="display: flex; flex-direction: column; flex-grow: 1;">
+            <ul id="messages-list"></ul>
+            <div id="typing-indicator" style="padding: 0 20px; font-size: 12px; height: 15px;"></div>
+            <div class="msg-box">
+                <input type="text" id="msg-input" placeholder="Message Voxo..." oninput="sendTypingStatus()" onkeypress="handleKey(event)">
+            </div>
+        </div>
+
+        <div id="video-container"></div>
+
+        <div class="controls" id="media-controls" style="display: none;">
+            <button class="btn" id="mic-btn" onclick="toggleMic()">Mute Mic</button>
+            <button class="btn" id="cam-btn" onclick="toggleCam()">Stop Cam</button>
+            <button class="btn btn-green" id="start-share-btn" onclick="shareScreen()">Share Screen</button>
+            <button class="btn btn-red" id="stop-share-btn" style="display:none;" onclick="stopScreenShare()">Stop Sharing</button>
+            <button class="btn btn-red" onclick="leaveVoice()">Disconnect</button>
+        </div>
+    </div>
+
+    <div class="user-sidebar">
+        <div class="section-label">Online — <span id="user-count">0</span></div>
+        <div id="user-list-container"></div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        let currentChannel = 'general';
+        let myStream;
+        let screenStream;
+        const peers = {}; // Store connections: { socketId: peerObject }
+
+        function attemptLogin() {
+            const username = document.getElementById('login-username').value;
+            if (username) {
+                socket.emit('login', username);
+                document.getElementById('login-overlay').style.display = 'none';
+            }
+        }
+
+        // Sidebar Nested User Update
+        socket.on('update-voice-ui', (data) => {
+            const container = document.getElementById(`users-${data.roomID}`);
+            if (container) {
+                container.innerHTML = data.users.map(u => `
+                    <div class="voice-user-item">
+                        <div class="voice-dot"></div>
+                        <span>${u}</span>
+                    </div>
+                `).join('');
+            }
+        });
+
+        socket.on('load-history', (history) => {
+            const list = document.getElementById('messages-list');
+            list.innerHTML = '';
+            history.forEach(msg => {
+                const li = document.createElement('li');
+                li.style.marginBottom = "8px";
+                li.innerHTML = `<b style="color: #6e57e0">${msg.user}:</b> ${msg.text}`;
+                list.appendChild(li);
+            });
+            list.scrollTop = list.scrollHeight;
+        });
+
+        function showSection(type) {
+            const chatUI = document.getElementById('chat-ui');
+            const videoUI = document.getElementById('video-container');
+            const controls = document.getElementById('media-controls');
+            if (type === 'voice') {
+                chatUI.style.display = 'none';
+                videoUI.style.display = 'flex';
+                controls.style.display = 'flex';
+            } else {
+                chatUI.style.display = 'flex';
+                videoUI.style.display = 'none';
+                controls.style.display = 'none';
+            }
+        }
+
+        function addVideoTile(id, stream, label, isLocal = false) {
+            if (document.getElementById(`tile-${id}`)) return;
+            const container = document.getElementById('video-container');
+            const tile = document.createElement('div');
+            tile.className = 'video-tile';
+            tile.id = `tile-${id}`;
+            const video = document.createElement('video');
+            video.srcObject = stream;
+            video.autoplay = true;
+            video.playsInline = true;
+            if (isLocal) { video.muted = true; video.classList.add('mirror'); }
+            const nameLabel = document.createElement('div');
+            nameLabel.className = 'video-label';
+            nameLabel.innerText = label;
+            tile.appendChild(video);
+            tile.appendChild(nameLabel);
+            container.appendChild(tile);
+        }
+
+        // --- MULTI-USER WEBRTC LOGIC ---
+        async function joinVoice(roomName) {
+            try {
+                myStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+                addVideoTile('local', myStream, 'You', true);
+                socket.emit('join-voice', roomName);
+            } catch (err) { alert("Mic/Cam Error"); }
+        }
+
+        socket.on('all-users-in-room', usersInRoom => {
+            usersInRoom.forEach(userID => {
+                const peer = createPeer(userID, socket.id, myStream);
+                peers[userID] = peer;
+            });
+        });
+
+        socket.on('user-joined', payload => {
+            const peer = addPeer(payload.signal, payload.callerID, myStream);
+            peers[payload.callerID] = peer;
+        });
+
+        socket.on('receiving-returned-signal', payload => {
+            if (peers[payload.id]) peers[payload.id].signal(payload.signal);
+        });
+
+        function createPeer(userToSignal, callerID, stream) {
+            const peer = new SimplePeer({ initiator: true, trickle: false, stream });
+            peer.on('signal', signal => {
+                socket.emit('sending-signal', { userToSignal, callerID, signal });
+            });
+            peer.on('stream', remoteStream => {
+                addVideoTile(userToSignal, remoteStream, "Guest");
+            });
+            return peer;
+        }
+
+        function addPeer(incomingSignal, callerID, stream) {
+            const peer = new SimplePeer({ initiator: false, trickle: false, stream });
+            peer.on('signal', signal => {
+                socket.emit('returning-signal', { signal, callerID });
+            });
+            peer.on('stream', remoteStream => {
+                addVideoTile(callerID, remoteStream, "Guest");
+            });
+            peer.signal(incomingSignal);
+            return peer;
+        }
+
+        socket.on('user-left-voice', userId => {
+            if (peers[userId]) {
+                peers[userId].destroy();
+                delete peers[userId];
+            }
+            const tile = document.getElementById(`tile-${userId}`);
+            if (tile) tile.remove();
+        });
+
+        async function shareScreen() {
+            try {
+                screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+                addVideoTile('screen', screenStream, 'Your Screen', false);
+                document.getElementById('start-share-btn').style.display = 'none';
+                document.getElementById('stop-share-btn').style.display = 'inline-block';
+                screenStream.getVideoTracks()[0].onended = () => stopScreenShare();
+            } catch (err) { console.error(err); }
+        }
+
+        function stopScreenShare() {
+            if (screenStream) {
+                screenStream.getTracks().forEach(t => t.stop());
+                const tile = document.getElementById('tile-screen');
+                if (tile) tile.remove();
+                document.getElementById('start-share-btn').style.display = 'inline-block';
+                document.getElementById('stop-share-btn').style.display = 'none';
+            }
+        }
+
+        function toggleMic() {
+            const track = myStream.getAudioTracks()[0];
+            track.enabled = !track.enabled;
+            document.getElementById('mic-btn').innerText = track.enabled ? "Mute Mic" : "Unmute Mic";
+        }
+
+        function toggleCam() {
+            const track = myStream.getVideoTracks()[0];
+            track.enabled = !track.enabled;
+            document.getElementById('cam-btn').innerText = track.enabled ? "Stop Cam" : "Start Cam";
+        }
+
+        function leaveVoice() {
+            if (myStream) myStream.getTracks().forEach(t => t.stop());
+            stopScreenShare();
+            document.getElementById('video-container').innerHTML = '';
+            showSection('chat');
+        }
+
+        function handleKey(e) {
+            if (e.key === 'Enter') {
+                const text = document.getElementById('msg-input').value;
+                if(text) {
+                    socket.emit('voxo-message', { channel: currentChannel, text: text });
+                    document.getElementById('msg-input').value = '';
+                }
+            }
+        }
+
+        socket.on('new-message', (data) => {
+            const li = document.createElement('li');
+            li.style.marginBottom = "8px";
+            li.innerHTML = `<b style="color: #6e57e0">${data.user}:</b> ${data.text}`;
+            document.getElementById('messages-list').appendChild(li);
+            document.getElementById('messages-list').scrollTop = document.getElementById('messages-list').scrollHeight;
+        });
+
+        socket.on('update-user-list', (list) => {
+            const container = document.getElementById('user-list-container');
+            document.getElementById('user-count').innerText = list.length;
+            container.innerHTML = list.map(name => `<div class="user-item"><span class="status-dot"></span> ${name}</div>`).join('');
+        });
+    </script>
+</body>
+</html>
